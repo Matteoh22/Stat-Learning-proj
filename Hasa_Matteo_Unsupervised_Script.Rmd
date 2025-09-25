@@ -1,0 +1,556 @@
+---
+title: "LIMFADD - Unsupervised Learning"
+output:
+  pdf_document:
+    latex_engine: xelatex
+date: "2025-04-25"
+---
+
+```{r}
+library(FactoMineR)
+library(ggplot2)
+library(factoextra)
+library(dplyr)
+library(clustMixType)
+library(cluster)
+library(tibble) 
+library(plotly)
+library(ggrepel)
+library(gridExtra)
+library(readr)
+
+# Importing the dataset
+data <- read.csv("/Users/matteohasa/Desktop/Preprocessed_Instagram_Dataset.csv")
+
+head(data)
+```
+
+```{r}
+library(dplyr)
+
+# Sample size
+target_n <- 1000
+
+# Label count
+label_counts <- table(data$Labels)
+
+# Label proportion
+sampled_data <- data %>%
+  group_by(Labels) %>%
+  sample_frac(size = target_n / nrow(data)) %>% 
+  ungroup()
+sampled_data
+```
+
+
+```{r}
+library(dplyr)
+
+# Adjusting "Bio"
+sampled_data$Bio <- gsub("yes", "Yes", sampled_data$Bio)
+# Converting Bio, Profile.Picture, External.Link, Threads in 0/1
+sampled_data <- sampled_data %>%
+  mutate(
+    Bio = ifelse(Bio == "Yes", 1, 0),
+    Profile.Picture = ifelse(Profile.Picture == "Yes", 1, 0),
+    External.Link = ifelse(External.Link == "Yes", 1, 0),
+    Threads = ifelse(Threads == "Yes", 1, 0)
+  )
+
+str(df)
+```
+
+
+
+```{r}
+
+library(dplyr)
+library(caret)
+sampled_data_scaled <- sampled_data %>%
+  mutate(across(where(is.numeric), scale))
+sampled_data_scaled$Bio <- as.numeric(sampled_data_scaled$Bio)
+sampled_data_scaled$Profile.Picture <- as.numeric(sampled_data_scaled$Profile.Picture)
+sampled_data_scaled$External.Link <- as.numeric(sampled_data_scaled$External.Link)
+sampled_data_scaled$Threads <- as.numeric(sampled_data_scaled$Threads)
+sampled_data_scaled$Labels <- as.numeric(sampled_data_scaled$Labels)
+
+```
+
+
+
+
+
+```{r}
+sampled_data$Following.Followers <- NULL
+sampled_data$Posts.Followers <- NULL
+sampled_data_scaled$Following.Followers <- NULL
+sampled_data_scaled$Posts.Followers <- NULL
+sampled_data$Labels <- NULL
+sampled_data_scaled$Labels <- NULL
+
+str(sampled_data)
+```
+
+```{r}
+# Distribution of the variables
+
+# Numerical
+hist(sampled_data$Followers)
+hist(sampled_data$Following)
+hist(sampled_data$Posts)
+hist(sampled_data$Mutual.Friends)
+
+# Binomial
+library(ggplot2)
+ggplot(sampled_data, aes(x = Bio)) +
+  geom_bar(fill = "lightgrey") +
+  labs(x = "Bio", y = "Frequency")
+
+library(ggplot2)
+ggplot(sampled_data, aes(x = Profile.Picture)) +
+  geom_bar(fill = "lightgrey") +
+  labs(x = "Profile.Picture", y = "Frequency")
+
+library(ggplot2)
+ggplot(sampled_data, aes(x = External.Link)) +
+  geom_bar(fill = "lightgrey") +
+  labs(x = "External.Link", y = "Frequency")
+
+library(ggplot2)
+ggplot(sampled_data, aes(x = Threads)) +
+  geom_bar(fill = "lightgrey") +
+  labs(x = "Threads", y = "Frequency")
+```
+
+
+
+
+
+
+
+
+
+
+```{r}
+set.seed(123)
+
+#scaling
+head(sampled_data_scaled)
+```
+
+
+```{r}
+#PCA
+acp<-princomp(sampled_data_scaled, cor=T)
+summary(princomp(sampled_data_scaled, cor=T))
+```
+
+
+```{r}
+# Ensure data_scaled is a numeric matrix
+data_scaled_matrix <- as.matrix(sampled_data_scaled)
+
+# Scree plot (Principal Component Analysis)
+screeplot(princomp(data_scaled_matrix, cor = TRUE))
+
+# Heatmap with scaling by rows
+heatmap(data_scaled_matrix, scale = "row")
+
+# Heatmap with scaling by columns
+heatmap(data_scaled_matrix, scale = "column")
+```
+
+
+
+
+
+
+```{r}
+# Scree plot and heatmaps
+screeplot(princomp(data_scaled_matrix, cor=T))
+heatmap(data_scaled_matrix, scale = "row")
+heatmap(data_scaled_matrix, scale = "col")
+
+
+# Scree plot and biplots
+fviz_screeplot(acp, addlabels = TRUE, ylim = c(0, 50), barfill = "#00AFBB")
+fviz_pca_var(acp, repel = TRUE, labelsize = 4, col.var = "red")
+fviz_pca_biplot(acp,
+                col.var = "#ff0000",      # Colore delle variabili
+                col.ind = "#00AFBB",      # Colore dei punti (individui)
+                alpha.ind = 0.5,          # Opacità dei punti
+                label = "var")                # Dimensione del testo
+# Contribution of variables to each dimension
+fviz_contrib(acp, "var", axes = 1, fill = "#00AFBB", color = "#00AFBB")
+fviz_contrib(acp, "var", axes = 2, fill = "#00AFBB", color = "#00AFBB")
+fviz_contrib(acp, "var", axes = 3, fill = "#00AFBB", color = "#00AFBB")
+fviz_contrib(acp, "var", axes = 4, fill = "#00AFBB", color = "#00AFBB")
+
+```
+
+
+```{r}
+# Cluster
+# Optimal number of clusters
+wss <- (nrow(sampled_data_scaled))*sum(apply(sampled_data_scaled,2,var)) 
+for (i in 2:8) wss[i] <- sum(kmeans(sampled_data_scaled,
+                                     centers=i)$withinss)
+```
+
+
+```{r}
+# Elbow method
+plot(1:8, wss, type="b", xlab="Number of clusters", ylab="Within Deviance", col = "forestgreen", pch = 21, bg = "forestgreen", main = "Elbow method")
+```
+
+
+```{r}
+# Silhouette method
+max_k <- 8  
+silhouette_scores <- numeric(max_k - 1)
+
+# Silhouette coefficient
+for (k in 2:max_k) {
+  km_res <- kmeans(sampled_data_scaled, centers = k, nstart = 25)  # k-means clustering
+  sil <- silhouette(km_res$cluster, dist(sampled_data_scaled))  # silhouette
+  silhouette_scores[k - 1] <- mean(sil[, 3])  
+}
+
+# Silhouette plot
+plot(2:max_k, silhouette_scores, type = "b", pch = 19, col = "forestgreen",
+     xlab = "number of clusters (k)", ylab = "Mean Silhouette",
+     main = "Silhouette method")
+```
+
+
+```{r}
+# Finding optimal k
+optimal_k <- which.max(silhouette_scores) + 1
+cat("Optimal k (silhouette method) is", optimal_k, "\n") 
+# Clusters silhouette plot
+final_km <- kmeans(sampled_data_scaled, centers = optimal_k, nstart = 25)
+fviz_silhouette(silhouette(final_km$cluster, dist(sampled_data_scaled)))
+```
+
+
+```{r}
+# K-means
+fit <- kmeans(sampled_data_scaled, 3) # 3 cluster solution 
+aggregate(sampled_data_scaled,by=list(fit$cluster),FUN=mean)
+
+# Adding cluster to data
+mydata <- data.frame(sampled_data_scaled, fit$cluster)
+head(mydata)
+
+# Cluster plot visualization (entire dataset)
+fviz_cluster(fit, sampled_data_scaled,
+             label = FALSE, 
+             geom = "point")
+```
+
+
+```{r, echo=FALSE, results='hide', message=FALSE, warning=FALSE}
+mydata$Cluster <- as.factor(fit$cluster)
+mydata %>% arrange(Cluster) 
+
+mean_cluster <- aggregate(. ~ Cluster, data = mydata, FUN = mean)
+print(mean_cluster)
+```
+
+
+```{r}
+# Applying k-means to the first 3 components
+acp
+pca_transformed <- predict(acp, newdata = sampled_data_scaled)
+head(pca_transformed)
+num_components <- 3
+pca_data <- as.data.frame(pca_transformed[, 1:num_components])
+
+
+
+set.seed(123)
+fit_acp <- kmeans(pca_data, 3)  # 3 clusters
+```
+
+
+```{r, echo=FALSE, results='hide', message=FALSE, warning=FALSE}
+#adding clusters to pca data
+pca_data$Cluster <- as.factor(fit_acp$cluster)
+
+pca_data %>% arrange(Cluster)
+```
+
+
+```{r}
+mean_cluster_pca <- aggregate(. ~ Cluster, data = pca_data, FUN = mean)
+print(mean_cluster_pca)
+
+# Cluster plot visualization (pca data)
+fviz_cluster(fit_acp, sampled_data_scaled,
+             label = FALSE, 
+             geom = "point")
+```
+
+
+```{r}
+# Creating a 3D scatter plot
+plot_ly(
+  data = pca_data, 
+  x = ~Comp.1, 
+  y = ~Comp.2, 
+  z = ~Comp.3, 
+  color = ~Cluster, 
+  text = ~rownames(pca_data), 
+  type = "scatter3d", 
+  mode = "markers"
+)
+
+
+
+
+# Comparison
+# Computing silhouette coefficient on the entire dataset
+sil_original <- silhouette(fit$cluster, dist(sampled_data_scaled))
+val <-mean(sil_original[, 3]) 
+cat("Silhouette mean:", val, "\n")
+
+# Computing silhouette coefficient on pca
+sil_pca <- silhouette(fit_acp$cluster, dist(pca_data))
+val<-mean(sil_pca[, 3]) 
+cat("Silhouette mean:", val, "\n")
+```
+
+
+```{r}
+pca_transformed <- predict(acp, newdata = sampled_data_scaled)
+pca_data <- as.data.frame(pca_transformed[, 1:2])  # Only PC1 e PC2
+names(pca_data) <- c("PC1", "PC2")
+rownames(pca_data) <- paste0("Obs", 1:nrow(pca_data))
+```
+
+
+
+
+```{r}
+d <- dist(pca_data)
+hcl <- hclust(d, method = "complete")
+plot(hcl, labels = FALSE, main = "Dendrogram")
+
+clusters <- cutree(hcl, k = 3)
+pca_data$cluster <- as.factor(clusters)
+
+# Visualizza
+ggplot(pca_data, aes(x = PC1, y = PC2, color = cluster)) +
+  geom_point(size = 2) +
+  labs(title = "PCA Hierarchical Clustering") +
+  theme_minimal()
+```
+
+```{r}
+# Hierarchical clustering on pca
+agglo1 <- function(hc){
+  data.frame(row.names = paste0("Cluster", seq_along(hc$height)),
+             height = hc$height,
+             components = ifelse(hc$merge < 0, hc$labels[abs(hc$merge)], 
+                                 paste0("Cluster", hc$merge)),
+             stringsAsFactors = FALSE)
+}
+```
+
+
+```{r, echo=FALSE, results='hide', message=FALSE, warning=FALSE}
+d <- dist(pca_data %>% select(-cluster))
+# Complete linkage
+h1.pca <- hclust(d, method = "complete")
+agglo1(h1.pca)
+h1cluster.pca <- cutree(h1.pca, k=3)
+h1cluster.pca
+
+# Average linkage
+h2.pca <- hclust(d, method = "average")
+agglo1(h2.pca)
+h2cluster.pca <- cutree(h2.pca, k =3)
+h2cluster.pca
+
+# Ward linkage
+h3.pca <- hclust(d, method = "ward.D2")
+agglo1(h3.pca)
+h3cluster.pca <- cutree(h3.pca, k =3)
+h3cluster.pca
+
+# Single linkage
+h4.pca <- hclust(d, method = "single")
+agglo1(h4.pca)
+h4cluster.pca <- cutree(h4.pca, k =3)
+h4cluster.pca
+
+# Centroid linkage
+h5.pca <- hclust(d, method = "centroid")
+agglo1(h5.pca)
+h5cluster.pca <- cutree(h5.pca, k =3)
+h5cluster.pca
+```
+
+
+```{r}
+# Dendograms of each linkage
+plot(h1.pca, main = "complete", cex = 0.5)
+rect.hclust(h1.pca, k = 3, border = "green")  
+plot(h2.pca, main = "average", cex = 0.5)
+rect.hclust(h2.pca, k = 3, border = "green") 
+plot(h3.pca, main = "ward.D2", cex = 0.5)
+rect.hclust(h3.pca, k = 3, border = "green")
+plot(h4.pca, main = "single", cex = 0.5)
+rect.hclust(h4.pca, k = 3, border = "green")  
+plot(h5.pca, main = "centroid", cex = 0.5)
+rect.hclust(h5.pca, k = 3, border = "green")  
+
+
+# Cluster plot of each linkage
+str(pca_data)
+fviz_cluster(
+  list(cluster = h1cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (complete)"
+)
+
+cluster_plot <- fviz_cluster(
+  list(cluster = h1cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (complete)"
+)
+
+colors <- ggplot_build(cluster_plot)$data[[1]]$colour
+
+cluster_plot + 
+  geom_text_repel(aes(label = rownames(pca_data), color = factor(h1cluster.pca)), size = 3) +
+  scale_color_manual(values = unique(colors))
+```
+
+
+```{r}
+fviz_cluster(
+  list(cluster = h2cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (average)"
+)
+
+
+cluster_plot <- fviz_cluster(
+  list(cluster = h2cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (average)"
+)
+
+colors <- ggplot_build(cluster_plot)$data[[1]]$colour
+
+cluster_plot + 
+  geom_text_repel(aes(label = rownames(pca_data), color = factor(h2cluster.pca)), size = 3) +
+  scale_color_manual(values = unique(colors)) 
+
+
+fviz_cluster(
+  list(cluster = h3cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (ward.D2)",
+  label = TRUE
+)
+
+cluster_plot <- fviz_cluster(
+  list(cluster = h3cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (ward.D2)"
+)
+
+colors <- ggplot_build(cluster_plot)$data[[1]]$colour
+
+cluster_plot + 
+  geom_text_repel(aes(label = rownames(pca_data), color = factor(h3cluster.pca)), size = 3) +
+  scale_color_manual(values = unique(colors))  
+
+
+fviz_cluster(
+  list(cluster = h4cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (single)"
+)
+
+cluster_plot <- fviz_cluster(
+  list(cluster = h4cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (single)"
+)
+
+
+colors <- ggplot_build(cluster_plot)$data[[1]]$colour
+
+cluster_plot + 
+  geom_text_repel(aes(label = rownames(pca_data), color = factor(h4cluster.pca)), size = 3) +
+  scale_color_manual(values = unique(colors)) 
+
+
+
+
+fviz_cluster(
+  list(cluster = h5cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (centroid)"
+)
+
+cluster_plot <- fviz_cluster(
+  list(cluster = h5cluster.pca, data = pca_data %>% select(-cluster)), 
+  geom = "point", 
+  main = "Hierarchical Clustering (centroid)"
+)
+
+
+colors <- ggplot_build(cluster_plot)$data[[1]]$colour
+
+cluster_plot + 
+  geom_text_repel(aes(label = rownames(pca_data), color = factor(h5cluster.pca)), size = 3) +
+  scale_color_manual(values = unique(colors))  
+
+
+
+
+opar <- par(mfrow = c(1, 1))
+
+# Comparison
+table(fit$cluster)
+table(fit_acp$cluster)
+table(h1cluster.pca)
+table(h2cluster.pca)
+table(h3cluster.pca)
+table(h4cluster.pca)
+table(h5cluster.pca)
+
+
+
+
+# h1 pca
+sil_pca <- silhouette(h1cluster.pca, dist(pca_data))
+val <-mean(sil_pca[, 3]) 
+cat("Silhouette mean:", val, "\n")
+# h2 pca
+sil_pca <- silhouette(h2cluster.pca, dist(pca_data))
+val <-mean(sil_pca[, 3])
+cat("Silhouette mean:", val, "\n")
+# h3 pca
+sil_pca <- silhouette(h3cluster.pca, dist(pca_data))
+val <-mean(sil_pca[, 3])
+cat("Silhouette mean:", val, "\n")
+# h4 pca
+sil_pca <- silhouette(h4cluster.pca, dist(pca_data))
+val <-mean(sil_pca[, 3]) 
+cat("Silhouette mean:", val, "\n")
+# h5 pca
+sil_pca <- silhouette(h5cluster.pca, dist(pca_data))
+val <-mean(sil_pca[, 3]) 
+cat("Silhouette mean:", val, "\n")
+```
+
+
+```{r}
+print(mean_cluster)
+```
+

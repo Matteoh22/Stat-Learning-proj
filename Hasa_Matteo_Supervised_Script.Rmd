@@ -1,0 +1,671 @@
+---
+title: "LIMFADD - Supervised learning"
+output:
+  pdf_document:
+    latex_engine: xelatex
+date: "2025-04-25"
+---
+
+```{r}
+library(tidyverse)  
+library(caret) 
+library(ggplot2)
+library(ggpubr)
+library(plyr)
+
+# Importing the dataset
+df <- read.csv("Preprocessed_Instagram_Dataset.csv")
+str(df)
+```
+```{r}
+library(dplyr)
+
+# Fixing "Bio"
+df$Bio <- gsub("yes", "Yes", df$Bio)
+
+# Converting Bio, Profile.Picture, External.Link, Threads in 0/1
+df <- df %>%
+  mutate(
+    Bio = ifelse(Bio == "Yes", 1, 0),
+    Profile.Picture = ifelse(Profile.Picture == "Yes", 1, 0),
+    External.Link = ifelse(External.Link == "Yes", 1, 0),
+    Threads = ifelse(Threads == "Yes", 1, 0)
+  )
+
+str(df)
+```
+
+
+```{r}
+library(dplyr)
+library(caret)
+df$Labels <- as.factor(df$Labels)
+
+# Managing missing values
+df <- na.omit(df)
+
+df_scaled <- df %>%
+  mutate(across(where(is.numeric), scale))
+```
+
+
+```{r}
+# Dropping unnecessary variables
+df$Following.Followers <- NULL
+df$Posts.Followers <- NULL
+df_scaled$Following.Followers <- NULL
+df_scaled$Posts.Followers <- NULL
+
+str(df)
+```
+```{r}
+# Checking for normality
+qqnorm(df$Followers)
+qqline(df$Followers)
+
+qqnorm(df$Following)
+qqline(df$Following)
+
+qqnorm(df$Posts)
+qqline(df$Posts)
+```
+
+
+```{r}
+# Converting numerical variables
+df$Bio <- as.numeric(df$Bio)
+df$Profile.Picture <- as.numeric(df$Profile.Picture)
+df$External.Link <- as.numeric(df$External.Link)
+df$Threads <- as.numeric(df$Threads)
+df$Labels <- as.numeric(df$Labels)
+
+# Computing the correlation Matrix
+library(dplyr)
+mydata<-df %>% select(Followers, Following, Posts, Bio, Profile.Picture, 
+                            External.Link, Mutual.Friends, Threads, Labels)
+res<-cor(mydata) 
+round(res, 2)
+
+str(mydata)
+```
+```{r}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+# Distribution of the binomial variables
+
+# Selecting the binomial variables
+df_bin <- df %>%
+  select(Bio, Profile.Picture, External.Link, Threads) %>%
+  pivot_longer(cols = everything(), names_to = "Variable", values_to = "Value")
+
+# Converting numbers 0/1 in factors with labels
+df_bin$Value <- factor(df_bin$Value, levels = c(0, 1), labels = c("No", "Yes"))
+
+# Building the plot
+  ggplot(df_bin, aes(x = Value, fill = Variable)) +
+  geom_bar(color = "black") +
+  facet_wrap(~ Variable, scales = "free_y", ncol = 4) +
+  theme_minimal() +
+  scale_fill_brewer(palette = "Pastel1") +
+  labs(title = "Distribution of Binomial Variables",
+       x = "Presence",
+       y = "Count") +
+  theme(legend.position = "none",
+        strip.text = element_text(size = 12, face = "bold"),
+        plot.title = element_text(hjust = 0.5, size = 14, face = "bold"))
+```
+
+
+
+```{r}
+# Correlation matrix heatmap
+col<- colorRampPalette(c("blue", "white", "red"))(20)
+heatmap(x = res, col = col, symm = TRUE, Colv = NA, Rowv = NA)
+```
+
+
+```{r}
+# Correlation plot
+library(corrplot)
+corrplot(res, type = "upper", 
+         tl.col = "black", tl.srt = 45)
+```
+
+
+### Supervised models
+```{r}
+set.seed(123) 
+# Dividing in training and test set
+trainIndex <- createDataPartition(mydata$Labels, p = 0.8, list = FALSE)
+train_data <- mydata[trainIndex, ]
+test_data <- mydata[-trainIndex, ]
+```
+
+```{r}
+library(rpart)
+library(rpart.plot)
+library(randomForest)
+library(caret)
+
+
+#  Converting Labels in factors
+train_data$Labels <- as.factor(train_data$Labels)
+test_data$Labels <- as.factor(test_data$Labels)
+
+all_levels <- union(levels(train_data$Labels), levels(test_data$Labels))
+train_data$Labels <- droplevels(factor(train_data$Labels))
+test_data$Labels <- factor(test_data$Labels, levels = levels(train_data$Labels))
+
+# Decision Tree
+rtree <- rpart(Labels ~ ., data = train_data, cp = 0.00066667)
+printcp(rtree)
+rpart.plot(rtree)
+
+# Testing the model
+tree_predictions <- predict(rtree, newdata = test_data, type = "class")
+
+# Confusion Matrix
+conf_matrix_tree <- confusionMatrix(tree_predictions, test_data$Labels)
+print(conf_matrix_tree)
+```
+
+
+```{r}
+# Random Forest model
+rf_model <- randomForest(Labels ~ ., data = train_data, ntree = 500, mtry = 3, importance = TRUE)
+
+# Importance plot
+importance(rf_model)
+varImpPlot(rf_model)
+
+# Testing Random Forest model
+predictions <- predict(rf_model, newdata = test_data, type = "class")
+predictions <- factor(predictions, levels = levels(train_data$Labels))
+
+# Random Forest confusion matrix
+conf_matrix <- confusionMatrix(predictions, test_data$Labels)
+print(conf_matrix)
+```
+
+
+```{r}
+# Extra Metrics
+conf_matrix$byClass
+conf_matrix$overall
+conf_matrix$table
+```
+
+
+
+
+```{r}
+library(caret)
+library(rpart)
+
+# Cross validation (10 folds method)
+ctrl <- trainControl(method = "cv", number = 10)
+# Training the decision tree with cross-validation
+dt_model <- train(Labels ~ ., data = mydata, 
+                  method = "rpart", 
+                  trControl = ctrl)
+# Results
+print(dt_model)
+
+
+
+library(caret)
+library(rpart)
+
+# Cross-validation (Leave-One-Out methos)
+ctrl_loocv <- trainControl(method = "LOOCV")
+# Training the Decision Tree with LOOCV
+dt_model_loocv <- train(Labels ~ ., data = mydata, 
+                        method = "rpart", 
+                        trControl = ctrl_loocv)
+# Results
+print(dt_model_loocv)
+```
+
+```{r}
+# Final tree plot using the optimal cp value
+final_tree <- rpart(Labels ~ ., data = train_data, cp = 0.06615767)
+rpart.plot(final_tree)
+```
+
+
+
+```{r}
+library(caret)
+# Training a random forest model
+rf_model <- train(Labels ~ ., data = train_data, method = "rf")
+# Testing the model
+predictions <- predict(rf_model, newdata = test_data)
+# Confusion Matrix
+confusionMatrix(predictions, test_data$Labels)
+```
+
+
+
+### Errors
+```{r}
+errors <- test_data[predictions != test_data$Labels, ]
+head(errors)
+table(errors$Labels, predictions[predictions != test_data$Labels])
+
+library(ggplot2)
+
+ggplot(errors, aes(x = Followers, y = Posts, color = Labels)) +
+  geom_point() +
+  ggtitle("Classification errors")
+
+cor(errors[sapply(errors, is.numeric)])
+```
+
+
+
+
+
+
+
+
+# Second Method
+```{r}
+data <- read.csv("Preprocessed_Instagram_Dataset.csv")
+str(data)
+```
+
+```{r}
+# Creating a dummy for the Labels
+data <- data %>%
+  mutate(Label_Binary = ifelse(Labels == "Real", "Genuine", "Not Genuine"))
+
+table(data$Label_Binary)
+data$Label_Binary <- ifelse(data$Label_Binary == "Genuine", 1, 0)
+
+library(dplyr)
+
+# Same cleaning data as before
+data$Bio <- gsub("yes", "Yes", data$Bio)
+
+data <- data %>%
+  mutate(
+    Bio = ifelse(Bio == "Yes", 1, 0),
+    Profile.Picture = ifelse(Profile.Picture == "Yes", 1, 0),
+    External.Link = ifelse(External.Link == "Yes", 1, 0),
+    Threads = ifelse(Threads == "Yes", 1, 0)
+  )
+
+
+str(data)
+```
+
+```{r}
+
+library(dplyr)
+library(caret)
+data <- na.omit(data)
+
+```
+
+
+```{r}
+data$Following.Followers <- NULL
+data$Posts.Followers <- NULL
+data$Labels <- NULL
+
+str(data)
+```
+
+```{r}
+data$Bio <- as.numeric(data$Bio)
+data$Profile.Picture <- as.numeric(data$Profile.Picture)
+data$External.Link <- as.numeric(data$External.Link)
+data$Threads <- as.numeric(data$Threads)
+library(dplyr)
+mydata_1 <- data %>% select(Followers, Following, Posts, Bio, Profile.Picture, 
+                            External.Link, Mutual.Friends, Threads, Label_Binary)
+res<-cor(mydata_1) 
+round(res, 2)
+str(mydata_1)
+```
+
+
+```{r}
+col<- colorRampPalette(c("blue", "white", "red"))(20)
+heatmap(x = res, col = col, symm = TRUE, Colv = NA, Rowv = NA)
+```
+
+
+```{r}
+library(corrplot)
+corrplot(res, type = "upper", 
+         tl.col = "black", tl.srt = 45)
+```
+
+```{r}
+library(car)
+mod <- glm(Label_Binary~.,data=mydata_1, family = "binomial") # Logistic regression
+vif(mod)
+sqrt(vif(mod))>2 # Check for multicollinearity
+```
+```{r}
+library(leaps)
+regfit.full=regsubsets(Label_Binary~.,data=data, nvmax=9) 
+reg.summary=summary(regfit.full)
+names(reg.summary)
+```
+
+
+```{r}
+plot(reg.summary$cp,xlab="Number of Variables",ylab="Cp")
+which.min(reg.summary$cp)
+points(8,reg.summary$cp[8],pch=20,col="red") # Number of variables of the best model
+```
+
+```{r}
+# Computing the folds
+set.seed(11)
+folds=sample(rep(1:10,length=nrow(mydata)))
+folds
+```
+
+
+```{r}
+table(folds)
+```
+
+
+```{r}
+set.seed(123) 
+# Divide in training and test set
+trainIndex <- createDataPartition(mydata_1$Label_Binary, p = 0.8, list = FALSE)
+train <- mydata_1[trainIndex, ]
+test <- mydata_1[-trainIndex, ]
+```
+
+```{r}
+# Ridge regression
+library(glmnet)
+x=model.matrix(Label_Binary~.,data=train)
+y=train$Label_Binary
+fit.ridge=glmnet(x,y,alpha=0)
+plot(fit.ridge,xvar="lambda",label=TRUE)
+```
+
+```{r}
+cv.ridge=cv.glmnet(x,y,alpha=0)
+plot(cv.ridge)
+```
+
+
+```{r}
+coef(cv.ridge)
+```
+
+```{r}
+# Lasso regression
+fit.lasso=glmnet(x,y)
+plot(fit.lasso,xvar="lambda",label=TRUE)
+
+cv.lasso = cv.glmnet(x, y, alpha = 1)
+plot(cv.lasso)
+
+coefficients = coef(cv.lasso, s = "lambda.min")
+print(coefficients)
+```
+
+```{r}
+cv_lasso <- cv.glmnet(x, y, alpha = 1)
+plot(cv_lasso)
+best_lambda <- cv_lasso$lambda.min
+best_lambda
+```
+```{r}
+final_lasso <- glmnet(x, y, alpha = 1, lambda = best_lambda)
+```
+
+```{r}
+coef(final_lasso)
+```
+
+```{r}
+# Stepwise forward selection
+library(leaps)  
+reg_fit.bwd=regsubsets(Label_Binary~.,data=mydata_1, method="forward", nvmax=8) 
+summary(reg_fit.bwd)
+```
+
+
+```{r}
+plot(reg_fit.bwd,scale="Cp")
+```
+
+
+```{r}
+# Glm model
+model <- glm(Label_Binary ~ Followers + Following + Posts + Bio + Profile.Picture + External.Link + Mutual.Friends + Threads, data = train, family = binomial)
+summary(model) 
+```
+
+
+
+
+
+
+
+
+
+
+
+# Third method
+```{r}
+data <- read.csv("Preprocessed_Instagram_Dataset.csv")
+str(data)
+```
+
+```{r}
+library(dplyr)
+
+# Filtering only Real and Bot
+df_real_bot <- data %>% 
+  filter(Labels %in% c("Real", "Bot"))
+
+df_real_bot$Bio <- gsub("yes", "Yes", df_real_bot$Bio)
+
+df_real_bot <- df_real_bot %>%
+  mutate(Label_Binary = ifelse(Labels == "Real", "Genuine", "Not Genuine"))
+
+table(df_real_bot$Label_Binary)
+df_real_bot$Label_Binary <- ifelse(df_real_bot$Label_Binary == "Genuine", 1, 0)
+
+library(dplyr)
+
+df_real_bot$Bio <- gsub("yes", "Yes", df_real_bot$Bio)
+df_real_bot <- df_real_bot %>%
+  mutate(
+    Bio = ifelse(Bio == "Yes", 1, 0),
+    Profile.Picture = ifelse(Profile.Picture == "Yes", 1, 0),
+    External.Link = ifelse(External.Link == "Yes", 1, 0),
+    Threads = ifelse(Threads == "Yes", 1, 0)
+  )
+
+
+str(df_real_bot)
+```
+
+
+
+
+```{r}
+df_real_bot$Following.Followers <- NULL
+df_real_bot$Posts.Followers <- NULL
+df_real_bot$Labels <- NULL
+
+str(df_real_bot)
+```
+
+```{r}
+df_real_bot$Bio <- as.numeric(df_real_bot$Bio)
+df_real_bot$Profile.Picture <- as.numeric(df_real_bot$Profile.Picture)
+df_real_bot$External.Link <- as.numeric(df_real_bot$External.Link)
+df_real_bot$Threads <- as.numeric(df_real_bot$Threads)
+library(dplyr)
+mydata_1 <- df_real_bot %>% select(Followers, Following, Posts, Bio, Profile.Picture, 
+                            External.Link, Mutual.Friends, Threads, Label_Binary)
+res<-cor(mydata_1) 
+round(res, 2)
+str(mydata_1)
+```
+
+
+```{r}
+col<- colorRampPalette(c("blue", "white", "red"))(20)
+heatmap(x = res, col = col, symm = TRUE, Colv = NA, Rowv = NA)
+```
+
+
+```{r}
+library(corrplot)
+corrplot(res, type = "upper", 
+         tl.col = "black", tl.srt = 45)
+```
+
+```{r}
+library(car)
+mod <- glm(Label_Binary~.,data=mydata_1, family = "binomial") # Logistic regression
+vif(mod)
+sqrt(vif(mod))>2 # Check for multicollinearity
+```
+```{r}
+library(leaps)
+regfit.full=regsubsets(Label_Binary~.,data=df_real_bot, nvmax=9) 
+reg.summary=summary(regfit.full)
+names(reg.summary)
+```
+
+
+```{r}
+plot(reg.summary$cp,xlab="Number of Variables",ylab="Cp")
+which.min(reg.summary$cp)
+points(7,reg.summary$cp[7],pch=20,col="red") # Number of variables of the best model - > 7
+```
+
+```{r}
+set.seed(11)
+folds=sample(rep(1:10,length=nrow(mydata)))
+folds
+```
+
+
+```{r}
+table(folds)
+```
+
+
+```{r}
+set.seed(123) 
+# Divide in training and test set
+trainIndex <- createDataPartition(mydata_1$Label_Binary, p = 0.8, list = FALSE)
+train <- mydata_1[trainIndex, ]
+test <- mydata_1[-trainIndex, ]
+```
+
+```{r}
+library(glmnet)
+x=model.matrix(Label_Binary~.,data=train)
+y=train$Label_Binary
+fit.ridge=glmnet(x,y,alpha=0)
+plot(fit.ridge,xvar="lambda",label=TRUE)
+```
+
+```{r}
+cv.ridge=cv.glmnet(x,y,alpha=0)
+plot(cv.ridge)
+```
+
+
+```{r}
+coef(cv.ridge)
+```
+
+```{r}
+fit.lasso=glmnet(x,y)
+plot(fit.lasso,xvar="lambda",label=TRUE)
+
+cv.lasso = cv.glmnet(x, y, alpha = 1)
+plot(cv.lasso)
+
+coefficients = coef(cv.lasso, s = "lambda.min")
+print(coefficients)
+```
+
+```{r}
+cv_lasso <- cv.glmnet(x, y, alpha = 1)
+plot(cv_lasso)
+best_lambda <- cv_lasso$lambda.min
+best_lambda
+```
+```{r}
+final_lasso <- glmnet(x, y, alpha = 1, lambda = best_lambda)
+```
+
+```{r}
+coef(final_lasso)
+```
+
+```{r}
+library(leaps)  
+reg_fit.bwd=regsubsets(Label_Binary~.,data=mydata_1, method="forward", nvmax=9)
+summary(reg_fit.bwd)
+```
+
+
+```{r}
+plot(reg_fit.bwd,scale="Cp")
+```
+
+
+
+```{r}
+summary(reg_fit.bwd)$cp  # Cp values
+which.min(summary(reg_fit.bwd)$cp)  # Index of the minimum Cp value
+coef(reg_fit.bwd, which.min(summary(reg_fit.bwd)$cp))  # Selected variables
+```
+
+```{r}
+model4 <- glm(Label_Binary ~ Bio + External.Link + Mutual.Friends + Threads, data = train, family = binomial)
+summary(model4) # 4 variables
+```
+
+
+
+```{r}
+model <- glm(Label_Binary ~ Followers + Following + Posts + Bio + External.Link + Mutual.Friends + Threads, data = train, family = binomial)
+summary(model) # 7 variables
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
